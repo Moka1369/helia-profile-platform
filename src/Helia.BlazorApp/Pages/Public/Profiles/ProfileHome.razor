@@ -1,0 +1,328 @@
+﻿@page "/u/{Id:guid}"
+@layout UserLayout
+@* @page "/{Page:int}" *@
+@* @rendermode InteractiveServer *@
+@* @using BlazorWebAppEFCore.Grid *@
+@inject IMediator Mediator
+@using MediatR
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Users.Queries.GetUserById
+@using Helia.Application.Features.PublicProfile.Queries.GetPublicProfileExtras
+@using Helia.Application.Features.UserStats.Dtos
+@using Helia.Application.Features.UserInterests.Dtos
+@using Helia.Application.Features.UserStory.Dtos
+@using Helia.Application.Features.UserStory.Queries.GetUserStory
+@using Microsoft.EntityFrameworkCore
+@using Helia.Application.Features.UserQuotes.Queries.GetUserQuotes
+@using Helia.Application.Features.UserQuotes.Dtos
+@* @inject IContactFilters Filters *@
+@* @inject IDbContextFactory<ContactContext> DbFactory *@
+@inject Helia.BlazorApp.Services.UserSession Session
+
+@inject NavigationManager Nav
+@* @inject GridQueryAdapter QueryAdapter *@
+
+@* <PageTitle>BWA EF Core Sample</PageTitle> *@
+
+@if (_loading)
+{
+    <p>Lade...</p>
+}
+else if (_user is null)
+{
+    <div class="alert alert-danger">User nicht gefunden</div>
+}
+else
+{
+    <!-- Hero Section -->
+    <section id="hero" class="hero section dark-background">
+
+        <img src="@HeroImage" alt="" data-aos="fade-in" class="">
+
+        <div class="container" data-aos="fade-up" data-aos-delay="100">
+            <h2>@FullName</h2>
+            @* @if (!string.IsNullOrWhiteSpace(_user.Description))
+            {
+                <p><span class="typed" data-typed-items="schön, Perfekt, gut, hübsch">@_user.Description</span> <span
+                        class="typed-cursor typed-cursor--blink" aria-hidden="true"></span><span
+                        class="typed-cursor typed-cursor--blink" aria-hidden="true"></span></p>
+            } *@
+            @* <p>Ich bin <span class="typed" data-typed-items="schön, Perfekt, gut, hübsch">Schulerin</span>
+        <span
+                class="typed-cursor typed-cursor--blink" aria-hidden="true"></span><span
+                class="typed-cursor typed-cursor--blink" aria-hidden="true"></span></p> *@
+        </div>
+
+    </section>
+    <!-- /Hero Section -->
+
+    <!-- Stats Section -->
+    <section id="stats" class="stats section">
+        <div class="container" data-aos="fade-up" data-aos-delay="100">
+            <div class="row gy-4">
+
+                @foreach (var s in _stats)
+                {
+                    <div class="col-lg-3 col-md-6">
+                        <div class="stats-item">
+                            <i class="bi @s.Icon"></i>
+                            <span class="purecounter">@s.Value</span>
+                            <p><strong>@s.Title</strong> <span>@(s.SubText ?? "")</span></p>
+                        </div>
+                    </div>
+                }
+
+            </div>
+        </div>
+    </section>
+    <!-- /Stats Section -->
+
+    <!-- Skills Section -->
+    <section id="skills" class="skills section light-background">
+        <div class="container section-title" data-aos="fade-up">
+            <h2>Interessen & Hobbys</h2>
+            <p>Ein paar Dinge, die ich gerne mache.</p>
+        </div>
+
+        <div class="container" data-aos="fade-up" data-aos-delay="100">
+            <div class="row skills-content skills-animation">
+
+                <div class="col-lg-6">
+                    @foreach (var it in _interests.Take((_interests.Count + 1) / 2))
+                    {
+                        <div class="progress">
+                            <span class="skill"><span>@it.Title</span> <i class="val">@it.Level%</i></span>
+                            <div class="progress-bar-wrap">
+                                <div class="progress-bar" role="progressbar" style="width:@($"{it.Level}%")"
+                                    aria-valuenow="@it.Level" aria-valuemin="0" aria-valuemax="100"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="col-lg-6">
+                    @foreach (var it in _interests.Skip((_interests.Count + 1) / 2))
+                    {
+                        <div class="progress">
+                            <span class="skill"><span>@it.Title</span> <i class="val">@it.Level%</i></span>
+                            <div class="progress-bar-wrap">
+                                <div class="progress-bar" role="progressbar" style="width:@($"{it.Level}%")"
+                                    aria-valuenow="@it.Level" aria-valuemin="0" aria-valuemax="100"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+            </div>
+        </div>
+    </section>
+    <!-- /Skills Section -->
+
+    <!-- Resume Section -->
+    <section id="story" class="resume section">
+        <div class="container section-title" data-aos="fade-up">
+            <h2>Meine Geschichte</h2>
+            <p>Ein paar Stationen und schöne Erinnerungen.</p>
+        </div>
+
+        <div class="container">
+            <div class="row">
+
+                <div class="col-lg-6" data-aos="fade-up" data-aos-delay="100">
+                    <h3 class="resume-title">Stationen</h3>
+                    @foreach (var it in _stations)
+                    {
+                        <div class="resume-item">
+                            <h4>@it.Title</h4>
+                            @if (!string.IsNullOrWhiteSpace(it.TimeText))
+                            {
+                                <h5>@it.TimeText</h5>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(it.Location))
+                            {
+                                <p><em>@it.Location</em></p>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(it.Description))
+                            {
+                                <p>@it.Description</p>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="col-lg-6" data-aos="fade-up" data-aos-delay="200">
+                    <h3 class="resume-title">Erinnerungen</h3>
+                    @foreach (var it in _memories)
+                    {
+                        <div class="resume-item">
+                            <h4>@it.Title</h4>
+                            @if (!string.IsNullOrWhiteSpace(it.TimeText))
+                            {
+                                <h5>@it.TimeText</h5>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(it.Location))
+                            {
+                                <p><em>@it.Location</em></p>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(it.Description))
+                            {
+                                <p>@it.Description</p>
+                            }
+                        </div>
+                    }
+                </div>
+
+            </div>
+        </div>
+    </section>
+    <!-- /Resume Section -->
+
+    <!-- Services Section -->
+    <section id="services" class="services section">
+
+        <!-- Section Title -->
+        <div class="container section-title" data-aos="fade-up">
+            <h2>Was mich ausmacht</h2>
+            <p>Hier zeige ich Dinge, die zu meinem Leben gehören und mir wichtig sind.</p>
+        </div><!-- End Section Title -->
+
+        <div class="container">
+
+            <div class="row gy-4">
+
+                <div class="col-lg-4 col-md-6 service-item d-flex" data-aos="fade-up" data-aos-delay="100">
+                    <div class="icon flex-shrink-0"><i class="bi bi-people"></i></div>
+                    <div>
+                        <h4 class="title"><a href="service-details.html" class="stretched-link">Familie</a></h4>
+                        <p class="description">Meine Familie ist mir sehr wichtig. Wir verbringen viel Zeit zusammen, lachen
+                            viel und helfen uns gegenseitig.</p>
+                    </div>
+                </div>
+                <!-- End Service Item -->
+
+                <div class="col-lg-4 col-md-6 service-item d-flex" data-aos="fade-up" data-aos-delay="200">
+                    <div class="icon flex-shrink-0"><i class="bi bi-book"></i></div>
+                    <div>
+                        <h4 class="title"><a href="service-details.html" class="stretched-link">Schule & Lernen</a></h4>
+                        <p class="description">Ich gehe gerne zur Schule und lerne jeden Tag neue Dinge. Besonders mag ich
+                            Deutsch und Sachkunde.</p>
+                    </div>
+                </div><!-- End Service Item -->
+
+                <div class="col-lg-4 col-md-6 service-item d-flex" data-aos="fade-up" data-aos-delay="300">
+                    <div class="icon flex-shrink-0"><i class="bi bi-balloon"></i></div>
+                    <div>
+                        <h4 class="title"><a href="service-details.html" class="stretched-link">Freizeit</a>
+                        </h4>
+                        <p class="description">In meiner Freizeit spiele ich, male gerne und bin viel draußen unterwegs.</p>
+                    </div>
+                </div><!-- End Service Item -->
+
+                <div class="col-lg-4 col-md-6 service-item d-flex" data-aos="fade-up" data-aos-delay="400">
+                    <div class="icon flex-shrink-0"><i class="bi bi-heart"></i></div>
+                    <div>
+                        <h4 class="title"><a href="service-details.html" class="stretched-link">Freunde</a></h4>
+                        <p class="description">Freunde sind mir sehr wichtig. Zusammen spielen, lachen und Spaß haben macht
+                            den Alltag schöner.</p>
+                    </div>
+                </div><!-- End Service Item -->
+
+                <div class="col-lg-4 col-md-6 service-item d-flex" data-aos="fade-up" data-aos-delay="500">
+                    <div class="icon flex-shrink-0"><i class="bi bi-camera"></i></div>
+                    <div>
+                        <h4 class="title"><a href="service-details.html" class="stretched-link">Erinnerungen</a></h4>
+                        <p class="description">Ich sammle schöne Erinnerungen, zum Beispiel Ausflüge, Feste und besondere
+                            Tage.</p>
+                    </div>
+                </div><!-- End Service Item -->
+
+                <div class="col-lg-4 col-md-6 service-item d-flex" data-aos="fade-up" data-aos-delay="600">
+                    <div class="icon flex-shrink-0"><i class="bi bi-stars"></i></div>
+                    <div>
+                        <h4 class="title"><a href="service-details.html" class="stretched-link">Träume</a></h4>
+                        <p class="description">Ich habe viele Träume und Wünsche für die Zukunft und freue mich auf alles,
+                            was noch kommt.</p>
+                    </div>
+                </div><!-- End Service Item -->
+
+            </div>
+
+        </div>
+
+    </section>
+    <!-- /Services Section -->
+
+    <!-- Testimonials Section -->
+    <section id="testimonials" class="testimonials section light-background">
+        <div class="container section-title" data-aos="fade-up">
+            <h2>Lieblingssätze</h2>
+            <p>Ein paar Sätze, die mir wichtig sind.</p>
+        </div>
+
+        <div class="container" data-aos="fade-up" data-aos-delay="100">
+            <div class="swiper init-swiper">
+                <div class="swiper-wrapper">
+
+                    @foreach (var t in _quotes)
+                    {
+                        <div class="swiper-slide">
+                            <div class="testimonial-item">
+                                <p>
+                                    <i class="bi bi-quote quote-icon-left"></i>
+                                    <span>@t.Text</span>
+                                    <i class="bi bi-quote quote-icon-right"></i>
+                                </p>
+
+                                <img src="@(string.IsNullOrWhiteSpace(t.PhotoUrl) ? "assets/img/testimonials/testimonials-1.jpg" : t.PhotoUrl)"
+                                    class="testimonial-img" alt="">
+
+                                <h3>@(string.IsNullOrWhiteSpace(t.Author) ? "Unbekannt" : t.Author)</h3>
+                                <h4>@(string.IsNullOrWhiteSpace(t.Role) ? "" : t.Role)</h4>
+                            </div>
+                        </div>
+                    }
+
+                </div>
+                <div class="swiper-pagination"></div>
+            </div>
+        </div>
+    </section>
+    <!-- /Testimonials Section -->
+}
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private UserDto? _user;
+    private bool _loading = true;
+
+    private string FullName => $"{_user?.FirstName} {_user?.LastName}".Trim();
+
+    private string HeroImage =>
+    _user?.Pictures?.FirstOrDefault(p => p.IsAktiv)?.Url
+    ?? "/images/default-hero.jpg";
+    private List<UserStatDto> _stats = new();
+    private List<UserInterestDto> _interests = new();
+    private List<UserStoryItemDto> _story = new();
+    private List<UserStoryItemDto> _stations = new();
+    private List<UserStoryItemDto> _memories = new();
+    private List<UserQuoteDto> _quotes = new();
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        @* if (!Session.IsLoggedIn)
+            Nav.NavigateTo("/login", forceLoad: true); *@
+        _user = await Mediator.Send(new GetUserByIdQuery(Id));
+        var extras = await Mediator.Send(new GetPublicProfileExtrasQuery(Id));
+        _stats = extras.Stats;
+        _interests = extras.Interests;
+
+        _story = await Mediator.Send(new GetUserStoryQuery(_user.Id));
+        _stations = _story.Where(x => x.Section == 0).OrderBy(x => x.SortOrder).ToList();
+        _memories = _story.Where(x => x.Section == 1).OrderBy(x => x.SortOrder).ToList();
+        _quotes = await Mediator.Send(new GetUserQuotesQuery(_user.Id, false));
+        _quotes = _quotes.Where(q => q.IsAktiv).OrderBy(q => q.SortOrder).ToList();
+        _loading = false;
+
+    }
+}

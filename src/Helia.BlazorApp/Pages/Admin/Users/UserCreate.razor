@@ -1,0 +1,184 @@
+@attribute [Authorize(Roles = "Admin")]
+@page "/admin/user/create"
+@layout UserLayout
+
+@inject Helia.BlazorApp.Services.UserSession Session
+@inject ILogger<UserCreate> Logger
+@inject IMediator Mediator
+@inject NavigationManager Nav
+
+@using MediatR
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Users.Commands.CreateUser
+@using Microsoft.AspNetCore.Components.Forms
+@using Helia.BlazorApp.Models
+@using Blazored.FluentValidation
+@using System.ComponentModel.DataAnnotations
+
+<div class="edit-page">
+    <div class="edit-card">
+        <div class="edit-card-header">
+            <div>
+                <h1 class="edit-title">Admin – Benutzer erstellen</h1>
+                <p class="edit-subtitle">Neues Profil anlegen (inkl. optionaler Fotos).</p>
+            </div>
+
+            <span class="badge-status @(_saving ? "warn" : (!string.IsNullOrWhiteSpace(_success) ? "ok" : ""))">
+                @(_saving ? "Speichern..." : (!string.IsNullOrWhiteSpace(_success) ? "Gespeichert" : "Bearbeiten"))
+            </span>
+        </div>
+
+        <div class="edit-card-body">
+            @* @if (!Session.IsLoggedIn || !Session.IsAdmin)
+            {
+                <div class="alert alert-warning mb-0">
+                    Kein Zugriff. Bitte als Admin einloggen.
+                </div>
+            }
+            else
+            { *@
+            <EditForm EditContext="@_editContext" OnValidSubmit="HandleValidSubmit"
+                OnInvalidSubmit="HandleInvalidSubmit">
+                <FluentValidationValidator />
+                <ValidationSummary />
+
+                <UserFormBody Model="@viewModel.User" UploadPictures="@uploadPictures" />
+                <hr />
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label>Start-Passwort</label>
+                        <InputText class="form-control" type="password" @bind-Value="@viewModel.StartPassword" />
+                    </div>
+                    <div class="col-md-6">
+                        <label>Bestätigungs-Passwort</label>
+                        <InputText class="form-control" type="password" @bind-Value="@viewModel.ConfirmPassword" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label d-block">Rolle</label>
+                        <InputCheckbox class="form-check-input" @bind-Value="@viewModel.IsAdmin" />
+
+                    </div>
+                </div>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-primary" disabled="@_saving">
+                        <i class="bi bi-check2-circle me-1"></i> Speichern
+                    </button>
+
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_saving" @onclick="BackToList">
+                        <i class="bi bi-arrow-left me-1"></i> Zurück zur Liste
+                    </button>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <div class="alert alert-danger mt-3">@_error</div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_success))
+                {
+                    <div class="alert alert-success mt-3">@_success</div>
+                }
+            </EditForm>
+            @* } *@
+        </div>
+    </div>
+</div>
+
+@code {
+    private UserDto model = new();
+    private EditContext _editContext = default!;
+    private CreateUserVm viewModel = new();
+    private bool _saving = false;
+    private string _success = "";
+    private string _error = "";
+
+    private List<PictureUploadModel> uploadPictures = new();
+
+    private string UploadFolder => Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads");
+
+    protected override void OnInitialized()
+    {
+        _editContext = new EditContext(viewModel);
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        _saving = true;
+        _success = "";
+        _error = "";
+        StateHasChanged();
+
+        try
+        {
+            Directory.CreateDirectory(UploadFolder);
+
+            foreach (var pic in uploadPictures)
+            {
+                if (pic.File is null)
+                    continue;
+
+                var file = pic.File;
+
+                if (!file.ContentType.StartsWith("image/"))
+                {
+                    Logger.LogWarning("❌ Keine Bilddatei: {ContentType}", file.ContentType);
+                    continue;
+                }
+
+                var safeName = Path.GetFileName(file.Name);
+                var fileName = $"{Guid.NewGuid():N}_{safeName}";
+                var savePath = Path.Combine(UploadFolder, fileName);
+
+                await using var fs = new FileStream(savePath, FileMode.Create);
+                await file.OpenReadStream(maxAllowedSize: 5_000_000).CopyToAsync(fs);
+
+                pic.Data.Url = $"/uploads/{fileName}";
+                pic.Data.Name = string.IsNullOrWhiteSpace(pic.Data.Name)
+                ? Path.GetFileNameWithoutExtension(safeName)
+                : pic.Data.Name;
+            }
+
+            viewModel.User.Pictures = uploadPictures.Select(x => x.Data).ToList();
+
+            var id = await Mediator.Send(new CreateUserCommand(viewModel.User, viewModel.StartPassword, viewModel.IsAdmin));
+            Logger.LogInformation("✅ Benutzer erfolgreich erstellt mit ID: {Id}", id);
+
+            _success = $"✅ Benutzer erfolgreich erstellt (ID: {id}).";
+
+            // ✅ Form reset richtig (Model + EditContext neu)
+            viewModel = new CreateUserVm();
+            uploadPictures = new List<PictureUploadModel>();
+            _editContext = new EditContext(viewModel);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "❌ Fehler beim Erstellen");
+            _error = "❌ Fehler beim Speichern: " + ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleInvalidSubmit(EditContext _)
+    {
+        Logger.LogWarning("❌ Formular ist ungültig. Speichern wurde blockiert.");
+        _success = "";
+        _error = "❌ Bitte prüfe die Eingaben (Validation).";
+    }
+
+    private void BackToList()
+    => Nav.NavigateTo("/admin/users");
+
+    public class CreateUserVm
+    {
+        public UserDto User { get; set; } = new();
+        [Required]
+        public string StartPassword { get; set; } = "";
+        [Required, Compare(nameof(StartPassword), ErrorMessage = "Die Passwörter stimmen nicht überein.")]
+        public string ConfirmPassword { get; set; } = "";
+        public bool IsAdmin { get; set; }
+    }
+}

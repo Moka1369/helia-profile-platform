@@ -1,0 +1,150 @@
+﻿@page "/"
+@layout LandingLayout
+@inject IMediator Mediator
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<Helia.Infrastructure.Identity.AppUser> SignInManager
+@inject NavigationManager Nav
+@* @inject Helia.BlazorApp.Services.UserSession Session *@
+@inject UserManager<Helia.Infrastructure.Identity.AppUser> UserManager
+
+@using MediatR
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Users.Queries.GetAllUsers
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Helia.Infrastructure.Identity
+<div class="landing">
+    <div class="landing-header">
+        <h1>Willkommen 🌿</h1>
+        <p class="lead">
+            Wähle ein Profil aus, um Fotos, „Über mich“ und die persönliche Geschichte zu sehen.
+        </p>
+        <AuthorizeView>
+            <NotAuthorized>
+                <div class="landing-actions">
+                    <a class="btn btn-outline-secondary" href="/login">Login</a>
+                </div>
+            </NotAuthorized>
+            <Authorized Context="authContext">
+                <AuthorizeView Roles="Admin">
+                    <Authorized Context="adminContext">
+                        <div class="alert alert-warning">
+                            Du bist als Admin eingeloggt. Bitte Profil auswählen oder zum Admin-Bereich wechseln.
+                        </div>
+                        <div class="landing-actions">
+                            <a class="btn btn-outline-secondary" href="/admin/users">Admin-Bereich</a>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Roles="User">
+                    <Authorized Context="userContext">
+                        <div class="alert alert-info">
+                            Du bist eingeloggt. Klicke auf dein Profil, um es zu bearbeiten.
+                        </div>
+                        <div class="landing-actions">
+                            <a class="btn btn-outline-secondary" href="@_myProfileUrl">Mein Profil</a>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <div class="landing-actions">
+                    <button type="button" class="profile-link btn btn-link text-start"
+                        @onclick='()=>Nav.NavigateTo("/logout" , forceLoad: true)'>
+                        Logout
+                    </button>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+        @* @if (!Session.IsLoggedIn)
+        {
+            <div class="landing-actions">
+                <a class="btn btn-outline-secondary" href="/login">Login</a>
+            </div>
+        }
+        else
+        {
+            if (Session.IsAdmin)
+            {
+                
+            }
+            else
+            {
+                
+            }
+            
+        } *@
+    </div>
+
+    @if (_loading)
+    {
+        <p>Lade Profile…</p>
+    }
+    else if (_users.Count == 0)
+    {
+        <div class="alert alert-info">
+            Noch keine Profile vorhanden.
+        </div>
+    }
+    else
+    {
+        <div class="profile-grid">
+            @foreach (var u in _users)
+            {
+                if (u.IsAdmin) continue; // Admins nicht anzeigen
+                                         <button type="button" class="profile-card" @onclick="() => OpenProfile(u.Id)">
+                                             <img class="profile-avatar" src="@GetAvatar(u)" alt="Avatar" />
+                                             <div class="profile-body">
+                                                 <div class="profile-name">@GetName(u)</div>
+                                                 <div class="profile-headline">@GetHeadline(u)</div>
+                                             </div>
+                                         </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool _loading = true;
+    private List<UserDto> _users = new();
+    private string _myProfileUrl = "/";
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _users = await Mediator.Send(new GetAllUsersQuery());
+        _loading = false;
+        var authState = await AuthenticationStateTask;
+        var principal = authState.User;
+
+        if (principal?.Identity?.IsAuthenticated != true)
+            return;
+
+        var appUser = await UserManager.GetUserAsync(principal);
+        if (appUser?.DomainUserId is Guid domainUserId)
+        {
+            _myProfileUrl = $"/u/{domainUserId}";
+        }
+
+    }
+
+    private void OpenProfile(Guid id) => Nav.NavigateTo($"/u/{id}");
+
+    private static string GetName(UserDto u)
+    => $"{u.FirstName} {u.LastName}".Trim();
+
+    private static string GetHeadline(UserDto u)
+    => string.IsNullOrWhiteSpace(u.Profile?.Headline)
+    ? "Profil ansehen"
+    : u.Profile!.Headline;
+
+    private static string GetAvatar(UserDto u)
+    => u.Pictures?.FirstOrDefault(p => p.IsAktiv && !string.IsNullOrWhiteSpace(p.Url))?.Url
+    ?? "/favicon.png";
+
+    private async Task DoLogout()
+    {
+        await SignInManager.SignOutAsync();
+        @* Session.Logout();*@
+        Nav.NavigateTo("/");
+
+    }
+}

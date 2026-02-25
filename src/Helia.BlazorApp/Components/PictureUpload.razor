@@ -1,0 +1,138 @@
+@using Microsoft.AspNetCore.Components.Forms
+@using Helia.BlazorApp.Models
+
+<div class="pu-card @(Picture.MarkedForDelete ? "pu-deleting" : "")">
+    <div class="pu-grid">
+
+        <!-- Preview -->
+        <div class="pu-preview">
+            @if (!string.IsNullOrWhiteSpace(PreviewSrc))
+            {
+                <img src="@PreviewSrc" alt="Vorschau" />
+            }
+            else
+            {
+                <div class="pu-empty">
+                    <i class="bi bi-image"></i>
+                    <div class="small">Kein Bild</div>
+                </div>
+            }
+        </div>
+
+        <!-- Fields -->
+        <div class="pu-fields">
+            <div class="row g-2">
+                <div class="col-md-6">
+                    <label class="form-label">Name</label>
+                    <InputText class="form-control" @bind-Value="Picture.Data.Name" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Beschreibung</label>
+                    <InputText class="form-control" @bind-Value="Picture.Data.Discription" />
+                </div>
+
+                <div class="col-md-6 d-flex align-items-center gap-2 mt-1">
+                    <InputCheckbox class="form-check-input" @bind-Value="Picture.Data.IsAktiv" />
+                    <label class="m-0">Aktiv?</label>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Datei</label>
+
+                    @if (!Picture.MarkedForDelete)
+                    {
+                        <InputFile OnChange="OnFileSelected" />
+                    }
+                    else
+                    {
+                        <div class="pu-hint danger">Dieses Bild wird gelöscht.</div>
+                    }
+
+                    @if (Picture.File is not null)
+                    {
+                        <div class="pu-hint">
+                            Ausgewählt: <strong>@Picture.File.Name</strong>
+                            <span class="text-muted">(@(Picture.File.Size / 1024) KB)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="pu-actions">
+                @if (Picture.Data.Id != Guid.Empty)
+                {
+                    <button type="button"
+                        class="btn btn-sm @(Picture.MarkedForDelete ? "btn-outline-secondary" : "btn-outline-warning")"
+                        @onclick="ToggleDelete">
+                        <i class="bi @(Picture.MarkedForDelete ? "bi-arrow-counterclockwise" : "bi-trash")"></i>
+                        @(Picture.MarkedForDelete ? "Löschen rückgängig" : "Löschen")
+                    </button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="Remove">
+                        <i class="bi bi-x-circle"></i> Entfernen
+                    </button>
+                }
+            </div>
+        </div>
+
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PictureUploadModel Picture { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<PictureUploadModel> OnRemove { get; set; }
+
+    private string? PreviewSrc =>
+    !string.IsNullOrWhiteSpace(Picture.PreviewUrl) ? Picture.PreviewUrl :
+    !string.IsNullOrWhiteSpace(Picture.Data.Url) ? Picture.Data.Url :
+    null;
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        if (e.FileCount == 0) return;
+
+        var file = e.File;
+
+        // Nur merken (State), nicht speichern
+        Picture.File = file;
+
+        // Optional: Name automatisch setzen, nur wenn leer
+        if (string.IsNullOrWhiteSpace(Picture.Data.Name))
+            Picture.Data.Name = Path.GetFileNameWithoutExtension(file.Name);
+
+        // Vorschau (max 1MB)
+        const long previewMaxBytes = 1_000_000;
+        await using var stream = file.OpenReadStream(previewMaxBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+
+        Picture.PreviewUrl = $"data:{file.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
+
+        // wenn vorher "MarkedForDelete" gesetzt war -> wieder aktiv
+        Picture.MarkedForDelete = false;
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task Remove()
+    {
+        if (OnRemove.HasDelegate)
+            await OnRemove.InvokeAsync(Picture);
+    }
+
+    private void ToggleDelete()
+    {
+        Picture.MarkedForDelete = !Picture.MarkedForDelete;
+
+        if (Picture.MarkedForDelete)
+        {
+            // neue Auswahl/Vorschau verwerfen
+            Picture.File = null;
+            Picture.PreviewUrl = null;
+        }
+    }
+}

@@ -1,0 +1,308 @@
+@attribute [Authorize]
+@page "/me/photos"
+@layout UserLayout
+@inject IMediator Mediator
+@inject NavigationManager Nav
+@* @inject Helia.BlazorApp.Services.UserSession Session *@
+@inject UserManager<Helia.Infrastructure.Identity.AppUser> UserManager
+@using MediatR
+@using Microsoft.AspNetCore.Components.Forms
+@using Helia.Application.Features.Pictures.Dtos
+@using Helia.Application.Features.Pictures.Queries.GetPicturesByUserId
+@using Helia.Application.Features.Pictures.Commands.AddPicture
+@using Helia.Application.Features.Pictures.Commands.UpdatePicture
+@using Helia.Application.Features.Pictures.Commands.DeletePicture
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Helia.Infrastructure.Identity
+@using Microsoft.AspNetCore.Identity
+
+<div class="edit-page">
+    @* @if (!Session.IsLoggedIn)
+    {
+        <div class="alert alert-warning">
+            Bitte zuerst einloggen.
+        </div>
+    }
+    else
+    { *@
+        <div class="edit-card">
+            <div class="edit-card-header">
+                <div>
+                    <h1 class="edit-title">Foto bearbeiten</h1>
+                    <p class="edit-subtitle">Headline, Über mich und Basisdaten.</p>
+                </div>
+
+                <span class="badge-status @(_saving ? "warn" : (!string.IsNullOrWhiteSpace(_msg) ? "ok" : ""))">
+                    @(_saving ? "Speichern..." : (!string.IsNullOrWhiteSpace(_msg) ? "Gespeichert" : "Bearbeiten"))
+                </span>
+            </div>
+
+            <div class="edit-card-body">
+
+                @if (_loading)
+                {
+                    <div class="mb-3">
+                        <div class="skeleton-line" style="width: 45%;"></div>
+                        <div class="skeleton-line mt-2" style="width: 80%;"></div>
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="skeleton-line" style="width: 35%;"></div>
+                        <div class="skeleton-line mt-2" style="height: 110px; border-radius: 14px;"></div>
+                    </div>
+
+                    <div class="edit-grid three">
+                        <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                        <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                        <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                    </div>
+                }
+                else
+                {
+                    <EditForm EditContext="_newEditContext" OnValidSubmit="Add">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary />
+
+                        <div class="mb-3">
+                            <InputFile key="@_fileInputKey" OnChange="OnNewFileSelected" />
+                            @if (!string.IsNullOrWhiteSpace(_newPreviewUrl))
+                            {
+                                <div class="mt-2">
+                                    <img src="@_newPreviewUrl" style="max-height:120px;border-radius:10px;" />
+                                </div>
+                            }
+                        </div>
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <label>Name</label>
+                                <InputText class="form-control" @bind-Value="_new.Name" />
+                            </div>
+                            <div class="col-md-4">
+                                <label>Kategorie</label>
+                                <InputSelect class="form-control" @bind-Value="_new.Category">
+                                    @foreach (var c in _categories)
+                                    {
+                                        <option value="@c">@c</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="col-md-4">
+                                <label>Beschreibung</label>
+                                <InputText class="form-control" @bind-Value="_new.Discription" />
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary mt-3">Hinzufügen</button>
+                    </EditForm>
+
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <input type="checkbox" @bind="_showInactive" @bind:after="Reload" />
+                        <span>Inaktive anzeigen</span>
+                    </div>
+
+                    @if (_pictures.Count == 0)
+    {
+        <p class="text-muted">Noch keine Fotos.</p>
+    }
+    else
+    {
+        <div class="row gy-3">
+            @foreach (var p in _pictures)
+            {
+                <div class="col-md-6 col-lg-4">
+                    <div class="card p-2">
+                        <img src="@p.Url" style="width:100%;height:180px;object-fit:cover;border-radius:10px;" />
+
+                        <div class="mt-2">
+                            <label>Name</label>
+                            <InputText class="form-control" @bind-Value="p.Name" />
+                        </div>
+
+                        <div class="mt-2">
+                            <label>Kategorie</label>
+                            <InputSelect class="form-control" @bind-Value="p.Category">
+                                @foreach (var c in _categories)
+                                {
+                                    <option value="@c">@c</option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="mt-2">
+                            <label>Beschreibung</label>
+                            <InputText class="form-control" @bind-Value="p.Discription" />
+                        </div>
+
+                        <div class="mt-2 d-flex gap-2">
+                            <button type="button" class="btn btn-success btn-sm" @onclick="() => Save(p)">
+                                Speichern
+                            </button>
+
+                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => Delete(p.Id)">
+                                Löschen
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+                }
+            </div>
+        </div>
+    @* } *@
+</div>
+
+
+
+@code {
+    private bool _loading = true;
+    private string _msg = "";
+    private bool _saving = false;
+    private EditContext? _newEditContext;
+    private List<PictureDto> _pictures = new();
+    private bool _showInactive = false;
+    private Guid _fileInputKey = Guid.NewGuid();
+    
+    // New picture form
+    private IBrowserFile? _newFile;
+    private string? _newPreviewUrl;
+    private PictureDto _new = new() { Category = "Alle" };
+
+    private readonly List<string> _categories = new() { "Alle", "Ich", "Familie", "Freunde", "Verwandten" };
+
+private Guid _domainUserId;
+[CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;    
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var principal = authState.User;
+        if (!principal.Identity.IsAuthenticated)
+        {
+            _loading = false;
+            return;
+        }
+var appUser = await UserManager.GetUserAsync(principal);
+        if (appUser?.DomainUserId is Guid domainUserId)
+        {
+            _domainUserId = domainUserId;
+        }
+        if (_domainUserId == null)
+        {
+            _loading = false;
+            return;
+        }
+
+        _newEditContext = new EditContext(_new);
+
+        await Reload();
+        _loading = false;
+    }
+
+    private async Task Reload()
+    {
+        try
+        {
+            _pictures = await Mediator.Send(new GetPicturesByUserIdQuery(_domainUserId));
+        }
+        catch (Exception ex)
+        {
+            _msg = $"❌ Reload Fehler: {ex.Message}";
+        }
+    }
+
+    private async Task OnNewFileSelected(InputFileChangeEventArgs e)
+    {
+        if (e.FileCount == 0) return;
+        _newFile = e.File;
+
+        // Preview (max 1MB)
+        const long max = 1_000_000;
+        await using var s = _newFile.OpenReadStream(max);
+        using var ms = new MemoryStream();
+        await s.CopyToAsync(ms);
+        _newPreviewUrl = $"data:{_newFile.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
+    }
+
+    private async Task Add()
+    {
+        if ( _newFile is null) return;
+
+        _saving = true;
+        _msg = "";
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            const long max = 5_000_000;
+            await using var stream = _newFile.OpenReadStream(max);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+
+            var bytes = ms.ToArray();
+
+            await Mediator.Send(new AddPictureCommand(
+            _domainUserId,
+            bytes,
+            _newFile.Name,
+            _newFile.ContentType,
+            _new.Name,
+            _new.Discription,
+            _new.Category
+            ));
+
+            // ✅ Form reset
+            _new = new PictureDto { Category = "Alle" };
+            _newEditContext = new EditContext(_new);
+            _newFile = null;
+            _newPreviewUrl = null;
+            _fileInputKey = Guid.NewGuid(); // forces <InputFile> reset
+            await Reload();
+
+            _msg = "✅ Gespeichert.";
+        }
+        catch (Exception ex)
+        {
+            _msg = "❌ Fehler: " + ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task Save(PictureDto p)
+    {
+        _saving = true; _msg = ""; StateHasChanged();
+        try
+        {
+            await Mediator.Send(new UpdatePictureCommand(p.Id, p.Name, p.Discription, p.Category));
+            _msg = "✅ Gespeichert.";
+        }
+        finally
+        {
+            _saving = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Delete(Guid pictureId)
+    {
+        _saving = true; _msg = ""; StateHasChanged();
+        try
+        {
+            await Mediator.Send(new DeletePictureCommand(pictureId));
+            _msg = "✅ Gelöscht.";
+            await Reload();
+        }
+        finally
+        {
+            _saving = false;
+            StateHasChanged();
+        }
+    }
+}

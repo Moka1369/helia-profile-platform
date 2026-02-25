@@ -1,0 +1,130 @@
+@page "/u/{Id:guid}/photos"
+@layout UserLayout
+@inject IMediator Mediator
+@using MediatR
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Pictures.Dtos
+@using Helia.Application.Features.Users.Queries.GetUserById
+
+<section id="portfolio" class="portfolio section light-background">
+    <div class="container section-title" data-aos="fade-up">
+        <h2>Mein Album</h2>
+        <p>Hier sind alle Fotos.</p>
+    </div>
+
+    <div class="container">
+
+        @if (_loading)
+        {
+            <p>Lade…</p>
+        }
+        else if (_user is null)
+        {
+            <div class="alert alert-danger">User nicht gefunden.</div>
+        }
+        else
+        {
+            <div class="isotope-layout">
+                <!-- Filter (Blazor statt Isotope JS) -->
+                <ul class="portfolio-filters isotope-filters" data-aos="fade-up" data-aos-delay="100">
+                    @foreach (var f in Filters)
+                    {
+                        <li class="@(f == _active ? "filter-active" : "")" @onclick="() => _active = f">
+                            @f
+                        </li>
+                    }
+                </ul>
+
+                <div class="row gy-4 isotope-container" data-aos="fade-up" data-aos-delay="200">
+                    @if (Filtered.Count == 0)
+                    {
+                        <p class="text-muted">Keine Fotos in dieser Kategorie.</p>
+                    }
+                    else
+                    {
+                        @foreach (var pic in Filtered)
+                        {
+                            <div class="col-lg-4 col-md-6 portfolio-item isotope-item @CssFilter(pic)">
+                                <div class="portfolio-content h-100">
+                                    <img src="@pic.Url" class="img-fluid" alt="@pic.Name">
+                                    <div class="portfolio-info">
+                                        <h4>@(string.IsNullOrWhiteSpace(pic.Name) ? "Foto" : pic.Name)</h4>
+                                        <p>@(pic.Discription ?? "")</p>
+
+                                        <button type="button" class="preview-link" title="Vorschau" @onclick="() => Open(pic.Url)">
+                                            <i class="bi bi-zoom-in"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_selectedUrl))
+{
+    <!-- Simple Lightbox ohne JS -->
+    <div class="lightbox-backdrop" @onclick="Close">
+        <div class="lightbox" @onclick:stopPropagation="true">
+            <button type="button" class="btn btn-sm btn-light lightbox-close" @onclick="Close">X</button>
+            <img src="@_selectedUrl" class="lightbox-img" />
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private UserDto? _user;
+    private bool _loading = true;
+
+    private string _active = "Alle";
+    private string? _selectedUrl;
+
+    private static readonly List<string> Filters = new()
+{
+"Alle", "Ich", "Familie", "Freunde", "Verwandten"
+};
+
+    // Deine Pictures müssen Category haben (string oder enum).
+    // Ich gehe hier von string Category aus:
+    private List<PictureDto> All =>
+    _user?.Pictures?
+    .Where(p => p.IsAktiv && !string.IsNullOrWhiteSpace(p.Url))
+    .ToList()
+    ?? new();
+
+    private List<PictureDto> Filtered =>
+    _active == "Alle"
+    ? All
+    : All.Where(p => string.Equals(p.Category, _active, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await Mediator.Send(new GetUserByIdQuery(Id));
+        _loading = false;
+    }
+
+    @* private void Open(string url) => _selectedUrl = url; *@
+    private void Close() => _selectedUrl = null;
+
+    // Damit dein Template-CSS (filter-app/filter-product/...) weiterhin passt:
+    private static string CssFilter(PictureDto pic) => pic.Category?.ToLower() switch
+    {
+        "ich" => "filter-app",
+        "familie" => "filter-product",
+        "freunde" => "filter-branding",
+        "verwandten" => "filter-books",
+        _ => ""
+    };
+
+    private void Open(string url)
+    {
+        Console.WriteLine("OPEN: " + url);
+        _selectedUrl = url;
+    }
+}

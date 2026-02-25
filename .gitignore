@@ -1,0 +1,28 @@
+# Build
+**/bin/
+**/obj/
+
+# Rider / VS / VS Code
+.vs/
+.vscode/
+.idea/
+
+# User-specific files
+*.user
+*.suo
+
+# OS
+.DS_Store
+
+# Logs
+Logs/
+*.log
+
+# SQLite DB files
+**/*.db
+**/*.db-shm
+**/*.db-wal
+
+# Secrets (optional)
+appsettings.Development.json
+secrets.json

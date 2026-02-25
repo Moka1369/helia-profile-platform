@@ -1,0 +1,247 @@
+@attribute [Authorize(Roles = "Admin")]
+@page "/admin/user/edit/{Id:guid}"
+@layout UserLayout
+
+@inject ILogger<UserEdit> Logger
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+@inject IWebHostEnvironment Env
+
+@using MediatR
+@using Microsoft.AspNetCore.Components.Forms
+@using Blazored.FluentValidation
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Users.Queries.GetUserById
+@using Helia.Application.Features.Users.Commands.UpdateUser
+@using Helia.BlazorApp.Models
+@using Helia.BlazorApp.Components
+@using Helia.Application.Features.Pictures.Dtos
+<div class="edit-page admin-page">
+    <div class="edit-card">
+        <div class="edit-card-header">
+            <div>
+                <h1 class="edit-title">Admin – Benutzer bearbeiten</h1>
+                <p class="edit-subtitle">Daten aktualisieren, Bilder ersetzen oder deaktivieren.</p>
+            </div>
+
+            <span class="badge-status @(_saving ? "warn" : (!string.IsNullOrWhiteSpace(_success) ? "ok" : ""))">
+                @(_saving ? "Speichern..." : (!string.IsNullOrWhiteSpace(_success) ? "Gespeichert" : "Bearbeiten"))
+            </span>
+        </div>
+
+        <div class="edit-card-body">
+            @if (_loading)
+            {
+                <div class="admin-skeleton">
+                    <div class="skeleton-line" style="width: 40%;"></div>
+                    <div class="skeleton-line mt-2" style="width: 70%;"></div>
+
+                    <div class="edit-grid two mt-4">
+                        <div class="skeleton-line" style="height: 44px; border-radius: 12px;"></div>
+                        <div class="skeleton-line" style="height: 44px; border-radius: 12px;"></div>
+                    </div>
+
+                    <div class="skeleton-line mt-3" style="height: 140px; border-radius: 14px;"></div>
+                </div>
+            }
+            else if (_notFound)
+            {
+                <div class="alert alert-danger">Benutzer nicht gefunden.</div>
+
+                <div class="d-flex gap-2 mt-3">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="BackToList">
+                        <i class="bi bi-arrow-left me-1"></i> Zurück zur Liste
+                    </button>
+                </div>
+            }
+            else
+            {
+                <EditForm EditContext="@_editContext" OnValidSubmit="HandleValidSubmit"
+                    OnInvalidSubmit="HandleInvalidSubmit">
+                    <FluentValidationValidator />
+                    <ValidationSummary />
+
+                    <div class="admin-toolbar">
+                        <button type="submit" class="btn btn-primary" disabled="@_saving">
+                            <i class="bi bi-check2-circle me-1"></i> Änderungen speichern
+                        </button>
+
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_saving" @onclick="BackToList">
+                            <i class="bi bi-arrow-left me-1"></i> Zurück zur Liste
+                        </button>
+                    </div>
+
+                    <div class="admin-form-sections">
+                        <!-- Wiederverwendbare Komponente -->
+                        <UserFormBody Model="@model" UploadPictures="@uploadPictures" />
+                        @* <hr />
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label>Start-Passwort</label>
+                                <InputText class="form-control" type="password" bind-Value="@viewModel.StartPassword" />
+                            </div>
+                            <div class="col-md-6">
+                                <label>Bestätigungs-Passwort</label>
+                                <InputText class="form-control" type="password" bind-Value="@viewModel.ConfirmPassword" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label d-block">Rolle</label>
+                                <InputCheckbox class="form-check-input" @bind-Value="@viewModel.IsAdmin" />
+                                <span class="ms-2">Admin</span>
+                            </div>
+                        </div> *@
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_error))
+                    {
+                        <div class="alert alert-danger mt-3">@_error</div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(_success))
+                    {
+                        <div class="alert alert-success mt-3">@_success</div>
+                    }
+                </EditForm>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private UserDto model = new();
+    private List<PictureUploadModel> uploadPictures = new();
+
+    private bool _loading = true;
+    private bool _notFound = false;
+    private bool _saving = false;
+
+    private string _success = "";
+    private string _error = "";
+
+    private EditContext? _editContext;
+
+    // ✅ besser als Directory.GetCurrentDirectory(): Env.WebRootPath ist zuverlässig
+    private string UploadFolder => Path.Combine(Env.WebRootPath, "uploads");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadUser();
+    }
+
+    private async Task LoadUser()
+    {
+        try
+        {
+            _loading = true;
+            _notFound = false;
+            _success = "";
+            _error = "";
+
+            var user = await Mediator.Send(new GetUserByIdQuery(Id));
+            if (user is null)
+            {
+                _notFound = true;
+                return;
+            }
+
+            model = user;
+
+            uploadPictures = (model.Pictures ?? new List<PictureDto>())
+            .Select(p => new PictureUploadModel
+            {
+                Data = p,
+                MarkedForDelete = false
+            })
+            .ToList();
+
+            _editContext = new EditContext(model);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "❌ Fehler beim Laden des Users {Id}", Id);
+            _error = "❌ Fehler beim Laden.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (_editContext is null) return;
+
+        _saving = true;
+        _success = "";
+        _error = "";
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            Directory.CreateDirectory(UploadFolder);
+
+            // ✅ Neue/ersetzte Dateien speichern
+            foreach (var pic in uploadPictures)
+            {
+                if (pic.MarkedForDelete) continue;
+                if (pic.File is null) continue;
+
+                var file = pic.File;
+                if (!file.ContentType.StartsWith("image/"))
+                    continue;
+
+                var safeName = Path.GetFileName(file.Name);
+                var fileName = $"{Guid.NewGuid()}_{safeName}";
+                var savePath = Path.Combine(UploadFolder, fileName);
+
+                await using var fs = new FileStream(savePath, FileMode.Create);
+                await file.OpenReadStream(5_000_000).CopyToAsync(fs);
+
+                pic.Data.Url = $"/uploads/{fileName}";
+                if (string.IsNullOrWhiteSpace(pic.Data.Name))
+                    pic.Data.Name = Path.GetFileNameWithoutExtension(safeName);
+
+                pic.File = null;
+                pic.PreviewUrl = null;
+            }
+
+            // ✅ Bilder in Model übernehmen (ohne gelöschte)
+            model.Pictures = uploadPictures
+            .Where(x => !x.MarkedForDelete)
+            .Select(x => x.Data)
+            .ToList();
+
+            await Mediator.Send(new UpdateUserCommand(model));
+
+            _success = "✅ Änderungen gespeichert.";
+            // Optional: Liste neu laden oder im Edit bleiben
+            // await LoadUser();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "❌ Fehler beim Speichern des Users {Id}", model.Id);
+            _error = "❌ Fehler beim Speichern. Bitte Logs prüfen.";
+        }
+        finally
+        {
+            _saving = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void HandleInvalidSubmit(EditContext _)
+    {
+        Logger.LogWarning("❌ Formular ist ungültig. Speichern wurde blockiert.");
+        _error = "❌ Bitte prüfe die Eingaben (Validation).";
+    }
+
+    private void BackToList()
+    {
+        // ✅ deine Admin-Liste ist /admin/users
+        Navigation.NavigateTo("/admin/users");
+    }
+
+
+}

@@ -1,0 +1,220 @@
+@attribute [Authorize]
+@page "/me/interests"
+@layout UserLayout
+@inject IMediator Mediator
+@* @inject Helia.BlazorApp.Services.UserSession Session *@
+@inject UserManager<Helia.Infrastructure.Identity.AppUser> UserManager
+@using MediatR
+@using Helia.Application.Features.UserInterests.Dtos
+@using Helia.Application.Features.UserInterests.Queries.GetUserInterests
+@using Helia.Application.Features.UserInterests.Commands.UpsertUserInterest
+@using Helia.Application.Features.UserInterests.Commands.SoftDeleteUserInterest
+@using Helia.Application.Features.UserInterests.Commands.RestoreUserInterest
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Helia.Infrastructure.Identity
+@using Microsoft.AspNetCore.Identity
+
+<div class="edit-page">
+    @* @if (!Session.IsLoggedIn)
+    {
+        <div class="alert alert-warning">
+            Bitte zuerst einloggen.
+        </div>
+    }
+    else
+    { *@
+    <div class="edit-card">
+        <div class="edit-card-header">
+            <div>
+                <h1 class="edit-title">Interessen & Hobbys bearbeiten</h1>
+                <p class="edit-subtitle">Headline, Über mich und Basisdaten.</p>
+            </div>
+
+            <span class="badge-status @(_saving ? "warn" : (!string.IsNullOrWhiteSpace(_msg) ? "ok" : ""))">
+                @(_saving ? "Speichern..." : (!string.IsNullOrWhiteSpace(_msg) ? "Gespeichert" : "Bearbeiten"))
+            </span>
+        </div>
+
+        <div class="edit-card-body">
+
+            @if (_loading)
+            {
+                <div class="mb-3">
+                    <div class="skeleton-line" style="width: 45%;"></div>
+                    <div class="skeleton-line mt-2" style="width: 80%;"></div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="skeleton-line" style="width: 35%;"></div>
+                    <div class="skeleton-line mt-2" style="height: 110px; border-radius: 14px;"></div>
+                </div>
+
+                <div class="edit-grid three">
+                    <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                    <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                    <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                </div>
+            }
+            else
+            {
+                <EditForm Model="_new" OnValidSubmit="Add">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label>Titel</label>
+                            <InputText class="form-control" @bind-Value="_new.Title" placeholder="Malen & Basteln" />
+                        </div>
+
+                        <div class="col-md-3">
+                            <label>Level (0-100)</label>
+                            <InputNumber class="form-control" min="0" max="100" @bind-Value="_new.Level" />
+                        </div>
+
+                        <div class="col-md-3">
+                            <label>Sort</label>
+                            <InputNumber class="form-control" @bind-Value="_new.SortOrder" />
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary mt-3">Hinzufügen</button>
+                </EditForm>
+
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <input type="checkbox" @bind="_showInactive" @bind:after="Reload" />
+                    <span>Inaktive anzeigen</span>
+                </div>
+
+                <div class="row gy-3">
+                    @foreach (var it in _items)
+                    {
+                        <div class="col-md-6 col-lg-4">
+                            <div class="card p-3">
+                                <div class="d-flex justify-content-between">
+                                    <strong>@it.Title</strong>
+                                    @if (!it.IsAktiv)
+                                    {
+                                        <span class="badge bg-secondary">inaktiv</span>
+                                    }
+                                </div>
+
+                                <div class="mt-2">
+                                    <label>Titel</label>
+                                    <input class="form-control" @bind="it.Title" />
+                                </div>
+
+                                <div class="mt-2">
+                                    <label>Level</label>
+                                    <input class="form-control" type="number" min="0" max="100" @bind="it.Level" />
+                                </div>
+
+                                <div class="mt-2">
+                                    <label>Sort</label>
+                                    <input class="form-control" type="number" @bind="it.SortOrder" />
+                                </div>
+
+                                <div class="mt-3 d-flex gap-2">
+                                    <button type="button" class="btn btn-success btn-sm" @onclick="() => Save(it)">
+                                        Speichern
+                                    </button>
+
+                                    @if (it.IsAktiv)
+                                    {
+                                        <button type="button" class="btn btn-danger btn-sm" @onclick="() => SoftDelete(it.Id)">
+                                            Deaktivieren
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-warning btn-sm" @onclick="() => Restore(it.Id)">
+                                            Wiederherstellen
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+    @* } *@
+</div>
+
+
+
+
+@code {
+
+    private bool _loading = true;
+    private bool _showInactive = false;
+    private bool _saving = false;
+    private string _msg = "";
+
+    private List<UserInterestDto> _items = new();
+    private UserInterestDto _new = new() { Level = 50, SortOrder = 0 };
+
+    private Guid _domainUserId;
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var principal = authState.User;
+        if (!principal.Identity.IsAuthenticated)
+        {
+            _loading = false;
+            return;
+        }
+        var appUser = await UserManager.GetUserAsync(principal);
+        if (appUser?.DomainUserId is Guid domainUserId)
+        {
+            _domainUserId = domainUserId;
+        }
+        if (_domainUserId == null)
+        {
+            _loading = false;
+            return;
+        }
+
+        await Reload();
+        _loading = false;
+    }
+
+    private async Task Reload()
+    {
+        _items = await Mediator.Send(new GetUserInterestsQuery(_domainUserId, _showInactive));
+    }
+
+    private async Task Add()
+    {
+        _new.UserId = _domainUserId;
+        var id = await Mediator.Send(new UpsertUserInterestCommand(_new));
+        _msg = id == Guid.Empty ? "⚠️ Konnte nicht speichern." : "✅ Hinzugefügt.";
+
+        _new = new UserInterestDto { Level = 50, SortOrder = 0 };
+        await Reload();
+    }
+
+    private async Task Save(UserInterestDto item)
+    {
+        item.UserId = _domainUserId;
+        await Mediator.Send(new UpsertUserInterestCommand(item));
+        _msg = "✅ Gespeichert.";
+    }
+
+    private async Task SoftDelete(Guid id)
+    {
+        await Mediator.Send(new SoftDeleteUserInterestCommand(id));
+        _msg = "✅ Deaktiviert.";
+        await Reload();
+    }
+
+    private async Task Restore(Guid id)
+    {
+        await Mediator.Send(new RestoreUserInterestCommand(id));
+        _msg = "✅ Wiederhergestellt.";
+        await Reload();
+    }
+}

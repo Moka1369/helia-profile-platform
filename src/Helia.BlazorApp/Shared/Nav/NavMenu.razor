@@ -1,0 +1,236 @@
+﻿@inject Helia.BlazorApp.Services.UserSession Session
+@inject NavigationManager Nav
+@inject SignInManager<Helia.Infrastructure.Identity.AppUser> SignInManager
+@inject UserManager<Helia.Infrastructure.Identity.AppUser> UserManager
+@inject IMediator Mediator
+@inject AuthenticationStateProvider AuthStateProvider
+@using Microsoft.AspNetCore.Identity
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Users.Queries.GetUserById
+@using System.Text.RegularExpressions
+@using MediatR
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+
+@implements IDisposable
+
+<i class="header-toggle d-xl-none bi bi-list"></i>
+
+<div class="profile-img">
+    <img src="@ProfileImageUrl" alt="" class="img-fluid rounded-circle">
+</div>
+
+<a href="@ProfileHomeUrl" class="logo d-flex align-items-center justify-content-center">
+    <!-- Uncomment the line below if you also wish to use an image logo -->
+    <!-- <img src="assets/img/logo.png" alt=""> -->
+    <h1 class="sitename">@DisplayName</h1>
+</a>
+
+<div class="social-links text-center">
+    <a href="#" class="twitter"><i class="bi bi-twitter-x"></i></a>
+    <a href="#" class="facebook"><i class="bi bi-facebook"></i></a>
+    <a href="#" class="instagram"><i class="bi bi-instagram"></i></a>
+    <a href="#" class="google-plus"><i class="bi bi-skype"></i></a>
+    <a href="#" class="linkedin"><i class="bi bi-linkedin"></i></a>
+</div>
+
+<nav id="navmenu" class="navmenu">
+  <ul>
+
+    <!-- ✅ ADMIN -->
+    <AuthorizeView Roles="Admin">
+      <Authorized>
+         <li>
+          <NavLink href="/" Match="NavLinkMatch.All">
+            <i class="bi bi-arrow-left navicon"></i> Zur Übersicht
+          </NavLink>
+        </li>
+        <li>
+          <NavLink href="/admin/users">
+            <i class="bi bi-people navicon"></i> Users verwalten
+          </NavLink>
+        </li>
+        <li>
+          <NavLink href="/admin/user/create">
+            <i class="bi bi-person-plus navicon"></i> User erstellen
+          </NavLink>
+        </li>
+      </Authorized>
+    </AuthorizeView>
+
+    <!-- ✅ USER -->
+    <AuthorizeView Roles="User">
+      <Authorized>
+        <li>
+          <NavLink href="/" Match="NavLinkMatch.All">
+            <i class="bi bi-arrow-left navicon"></i> Zur Übersicht
+          </NavLink>
+        </li>
+
+        <li>
+          <NavLink href="@(ProfileHomeUrl ?? "/")" Match="NavLinkMatch.All">
+            <i class="bi bi-house navicon"></i> Profil
+          </NavLink>
+        </li>
+        <li class="dropdown @(_editOpen ? "open" : "")">
+          <button type="button" class="dropdown-toggle-btn"
+                  @onclick="ToggleEditMenu"
+                  aria-expanded="@_editOpen">
+            <i class="bi bi-pencil-square navicon"></i>
+            <span>Bearbeiten</span>
+            <i class="bi bi-chevron-down"></i>
+          </button>
+
+          <ul class="dropdown-menu">
+            <li><NavLink href="/me/story" @onclick="CloseEditMenu"><i class="bi bi-pencil navicon"></i> Story bearbeiten</NavLink></li>
+            <li><NavLink href="/me/quotes" @onclick="CloseEditMenu"><i class="bi bi-pencil navicon"></i> Quote bearbeiten</NavLink></li>
+            <li><NavLink href="/me/interests" @onclick="CloseEditMenu"><i class="bi bi-pencil navicon"></i> Interessen bearbeiten</NavLink></li>
+            <li><NavLink href="/me/stats" @onclick="CloseEditMenu"><i class="bi bi-pencil navicon"></i> Steckbrief bearbeiten</NavLink></li>
+            <li><NavLink href="/me/photos" @onclick="CloseEditMenu"><i class="bi bi-pencil navicon"></i> Fotos bearbeiten</NavLink></li>
+            <li><NavLink href="/me/profile" @onclick="CloseEditMenu"><i class="bi bi-pencil navicon"></i> Profil bearbeiten</NavLink></li>
+          </ul>
+        </li>
+      </Authorized>
+    </AuthorizeView>
+
+    <!-- ✅ Logout (für alle Authenticated) -->
+    <AuthorizeView>
+      <Authorized>
+        <li>
+          <button type="button" class="profile-link btn btn-link text-start"
+                  @onclick='() => Nav.NavigateTo("/logout", forceLoad: true)'>
+            Logout
+          </button>
+        </li>
+      </Authorized>
+
+      <!-- ✅ Besucher / nicht eingeloggt -->
+      <NotAuthorized>
+        <li>
+          <NavLink href="/" Match="NavLinkMatch.All">
+            <i class="bi bi-arrow-left navicon"></i> Zur Übersicht
+          </NavLink>
+        </li>
+
+        <li>
+          <NavLink href="@(ProfileHomeUrl ?? "/")" Match="NavLinkMatch.All">
+            <i class="bi bi-house navicon"></i> Profil
+          </NavLink>
+        </li>
+
+        <li>
+          <NavLink href="@($"{(ProfileHomeUrl ?? "/")}/about")">
+            <i class="bi bi-person navicon"></i> Über mich
+          </NavLink>
+        </li>
+
+        <li>
+          <NavLink href="@($"{(ProfileHomeUrl ?? "/")}/photos")">
+            <i class="bi bi-images navicon"></i> Meine Fotos
+          </NavLink>
+        </li>
+
+        <li>
+          <NavLink href="/login">
+            <i class="bi bi-box-arrow-in-right navicon"></i> Login
+          </NavLink>
+        </li>
+      </NotAuthorized>
+    </AuthorizeView>
+
+  </ul>
+</nav>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+
+@code {
+    private bool _editOpen;
+    private UserDto? _profileUser;
+    private string? DisplayName => _profileUser is null ? "Willkommen" : $"{_profileUser.FirstName} {_profileUser.LastName}".Trim();
+    private string? ProfileImageUrl => _profileUser?.Pictures?.FirstOrDefault(p=>p.IsAktiv && !string.IsNullOrWhiteSpace(p.Url))?.Url ?? "assets/img/user.jpg";
+    private string? ProfileHomeUrl=> _profileUser is null ? "/" : $"/u/{_profileUser.Id}";
+    // wir speichern den Handler, damit wir ihn exakt wieder entfernen können
+    private EventHandler<Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs>? _locationHandler;
+
+   protected override void OnInitialized()
+{
+    _locationHandler = async (_, __) =>
+    {
+        CloseEditMenu();
+        await LoadProfileFromCurrentUrlOrIdentityAsync();
+    };
+
+    Nav.LocationChanged += _locationHandler;
+}
+
+public void Dispose()
+{
+    if (_locationHandler is not null)
+        Nav.LocationChanged -= _locationHandler;
+}
+private void ToggleEditMenu() => _editOpen = !_editOpen;
+
+private void CloseEditMenu()
+{
+    if (_editOpen)
+    {
+        _editOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+}
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProfileFromCurrentUrlOrIdentityAsync();
+    }
+    private async Task LoadProfileFromCurrentUrlOrIdentityAsync()
+    {
+        // 1) Wenn URL /u/{id} enthält -> dieses Profil anzeigen (auch als Zuschauer)
+        var fromUrl = TryGetUserIdFromUrl(Nav.Uri);
+        if (fromUrl is Guid profileIdFromUrl)
+        {
+            _profileUser = await Mediator.Send(new GetUserByIdQuery(profileIdFromUrl));
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        // 2) Sonst: wenn eingeloggt -> eigenes Profil über DomainUserId laden
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var principal = authState.User;
+
+        if (principal?.Identity?.IsAuthenticated != true)
+        {
+            _profileUser = null;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        var appUser = await UserManager.GetUserAsync(principal);
+        var domainUserId = appUser?.DomainUserId;
+
+        if (domainUserId is null)
+        {
+            _profileUser = null;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _profileUser = await Mediator.Send(new GetUserByIdQuery(domainUserId.Value));
+        await InvokeAsync(StateHasChanged);
+   
+    }
+    private static Guid? TryGetUserIdFromUrl(string absoluteUrl)
+    {
+        var matchUserId=Regex.Match(absoluteUrl, @"/u/(?<id>[0-9a-fA-F\-]{36})(/|$)");
+        if (!matchUserId.Success) return null;
+        
+        return Guid.TryParse(matchUserId.Groups["id"].Value , out var id) ? id : null;
+    }
+   
+    @* private async Task DoLogout()
+    {
+        @* Session.Logout(); *@
+@*   await SignInManager.SignOutAsync();
+        Nav.NavigateTo("/", forceLoad: true);
+    } *@
+}

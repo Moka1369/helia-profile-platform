@@ -1,0 +1,83 @@
+@using Helia.Application.Features.Users.Dtos
+@using Helia.BlazorApp.Models
+@using Microsoft.AspNetCore.Components.Forms
+@using Helia.BlazorApp.Components
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <label>Vorname</label>
+        <InputText @bind-Value="Model.FirstName" class="form-control" />
+        <ValidationMessage For="@(() => Model.FirstName)" />
+    </div>
+
+    <div class="col-md-6">
+        <label>Nachname</label>
+        <InputText @bind-Value="Model.LastName" class="form-control" />
+        <ValidationMessage For="@(() => Model.LastName)" />
+    </div>
+
+    <div class="col-md-6">
+        <label>Email</label>
+        <InputText @bind-Value="Model.Email" class="form-control" />
+        <ValidationMessage For="@(() => Model.Email)" />
+    </div>
+
+    <div class="col-md-6">
+        <label>Telefon</label>
+        <InputText @bind-Value="Model.PhoneNumber" class="form-control" />
+    </div>
+
+    <div class="col-md-6 d-flex align-items-center gap-2">
+        <InputCheckbox @bind-Value="Model.IsAktiv" class="form-check-input" />
+        <label class="m-0">Status aktiv?</label>
+    </div>
+</div>
+
+<hr />
+
+<div class="d-flex justify-content-between align-items-center">
+    <h5 class="m-0">Bilder hinzufügen</h5>
+
+    <button type="button" class="btn btn-secondary" @onclick="AddPicture"
+        disabled="@(UploadPictures.Count >= MaxPictures)">
+        + Bild hinzufügen
+    </button>
+</div>
+
+@if (UploadPictures.Count == 0)
+{
+    <div class="text-muted mt-2">
+        Noch keine Bilder hinzugefügt.
+    </div>
+}
+else
+{
+    <div class="mt-2 d-grid gap-2">
+        @foreach (var picture in UploadPictures)
+        {
+            <div @key="picture">
+                <PictureUpload Picture="picture" OnRemove="OnRemovePicture" />
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public UserDto Model { get; set; } = default!;
+    [Parameter, EditorRequired] public List<PictureUploadModel> UploadPictures { get; set; } = default!;
+
+    // optional konfigurierbar
+    [Parameter] public int MaxPictures { get; set; } = 10;
+
+    private void AddPicture()
+    {
+        UploadPictures.Add(new PictureUploadModel());
+        StateHasChanged(); // schadet nicht, macht es robust
+    }
+
+    private void OnRemovePicture(PictureUploadModel pic)
+    {
+        UploadPictures.Remove(pic);
+        StateHasChanged();
+    }
+}

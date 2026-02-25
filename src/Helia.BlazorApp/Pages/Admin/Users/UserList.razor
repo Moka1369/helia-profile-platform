@@ -1,0 +1,196 @@
+@* @attribute [Authorize(Roles="Admin")] *@
+@page "/admin/users"
+@layout UserLayout
+
+@inject Helia.BlazorApp.Services.UserSession Session
+@inject ILogger<UserList> Logger
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+@using MediatR
+@using Helia.Application.Features.Users.Dtos
+@using Helia.Application.Features.Users.Queries.GetAllUsers
+@using Helia.Application.Features.Users.Commands.DeleteUser
+
+<div class="edit-page">
+    <div class="edit-card">
+        <div class="edit-card-header">
+            <div>
+                <h1 class="edit-title">Admin – Benutzer</h1>
+                <p class="edit-subtitle">Alle Profile verwalten (bearbeiten, deaktivieren/löschen).</p>
+            </div>
+
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-primary" href="/admin/user/create">
+                    <i class="bi bi-plus-lg me-1"></i> Neuer Benutzer
+                </a>
+            </div>
+        </div>
+
+        <div class="edit-card-body">
+
+            @* Guard *@
+            @* @if (!Session.IsLoggedIn || !Session.IsAdmin)
+            {
+                <div class="alert alert-warning mb-0">
+                    Kein Zugriff. Bitte als Admin einloggen.
+                </div>
+            }
+            else  *@
+            @if (_loading)
+            {
+                <div class="mb-3">
+                    <div class="skeleton-line" style="width: 35%;"></div>
+                    <div class="skeleton-line mt-2" style="width: 70%;"></div>
+                </div>
+
+                <div class="skeleton-line" style="height: 220px; border-radius: 14px;"></div>
+            }
+            else if (users is null || users.Count == 0)
+            {
+                <div class="alert alert-info mb-0">
+                    Keine Benutzer gefunden.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive admin-table-wrap">
+                    <table class="table admin-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width: 280px;">Benutzer</th>
+                                <th>Email</th>
+                                <th>Telefon</th>
+                                <th>Status</th>
+                                <th class="text-end" style="width: 220px;">Aktionen</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var user in users)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="admin-usercell">
+                                            <img class="admin-avatar" src="@GetUserImage(user)" alt="Avatar" />
+                                            <div class="admin-usertext">
+                                                <div class="admin-name">@GetFullName(user)</div>
+                                                <div class="admin-sub">@user.Id</div>
+                                            </div>
+                                        </div>
+                                    </td>
+
+                                    <td class="text-break">@user.Email</td>
+                                    <td>@(string.IsNullOrWhiteSpace(user.PhoneNumber) ? "-" : user.PhoneNumber)</td>
+
+                                    <td>
+                                        <span class="badge @GetStatusBadgeClass(user)">
+                                            @(user.IsAktiv ? "Aktiv" : "Inaktiv")
+                                        </span>
+                                    </td>
+
+                                    <td class="text-end">
+                                        <div class="admin-actions">
+                                            <button class="btn btn-sm btn-warning" type="button" 
+                                            @onclick="@(() => Navigation.NavigateTo($"/admin/user/password/{user.Id}"))">
+                                            Passwort
+                                            </button>
+
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary"
+                                                    @onclick="() => EditUser(user.Id)">
+                                                Bearbeiten
+                                            </button>
+                                            @if (!user.IsAdmin)
+                                            {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    disabled="@_saving"
+                                                    @onclick="() => DeleteUser(user.Id)">
+                                                Löschen
+                                            </button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_msg))
+                {
+                    <div class="alert alert-info mt-3">@_msg</div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<UserDto>? users;
+    private bool _loading = true;
+    private bool _saving = false;
+    private string _msg = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        @* if (!Session.IsLoggedIn || !Session.IsAdmin)
+        {
+            _loading = false;
+            return;
+        } *@
+
+        Logger.LogInformation("Admin Benutzerliste geladen…");
+        await LoadUsersAsync();
+        _loading = false;
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        users = await Mediator.Send(new GetAllUsersQuery());
+    }
+
+    private async Task DeleteUser(Guid userId)
+    {
+        _saving = true;
+        _msg = "";
+        StateHasChanged();
+
+        try
+        {
+            await Mediator.Send(new DeleteUserCommand(userId));
+            _msg = "✅ Benutzer gelöscht.";
+            await LoadUsersAsync();
+        }
+        catch (Exception ex)
+        {
+            _msg = "❌ Fehler: " + ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+            StateHasChanged();
+        }
+    }
+
+    private void EditUser(Guid userId)
+        => Navigation.NavigateTo($"/admin/user/edit/{userId}");
+
+    private static string GetFullName(UserDto user)
+        => $"{user.FirstName} {user.LastName}".Trim();
+
+    private string GetUserImage(UserDto user)
+    {
+        var url = user.Pictures?.FirstOrDefault(p => p.IsAktiv && !string.IsNullOrWhiteSpace(p.Url))?.Url
+                  ?? "/favicon.png";
+
+        // optional: falls DB nur "uploads/xyz.jpg" speichert -> normalisieren
+        if (!url.StartsWith("/"))
+            url = "/" + url;
+
+        return url;
+    }
+
+    private static string GetStatusBadgeClass(UserDto u)
+        => u.IsAktiv ? "bg-success-subtle text-success border border-success-subtle" : "bg-secondary-subtle text-secondary border border-secondary-subtle";
+}

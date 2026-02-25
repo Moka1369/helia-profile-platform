@@ -1,0 +1,158 @@
+@attribute [Authorize]
+@page "/me/profile"
+@layout UserLayout
+@inject IMediator Mediator
+@inject NavigationManager Nav
+@* @inject Helia.BlazorApp.Services.UserSession Session *@
+@inject UserManager<Helia.Infrastructure.Identity.AppUser> UserManager
+@using MediatR
+@using Microsoft.AspNetCore.Components.Forms
+@using Helia.Application.Features.UserProfiles.Dtos
+@using Helia.Application.Features.UserProfiles.Queries.GetUserProfileByUserId
+@using Helia.Application.Features.UserProfiles.Commands.UpdateUserProfile
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Helia.Infrastructure.Identity
+@using Microsoft.AspNetCore.Identity
+<div class="edit-page">
+    @* @if (!Session.IsLoggedIn)
+    {
+        <div class="alert alert-warning">
+            Bitte zuerst einloggen.
+        </div>
+    }
+    else
+    { *@
+    <div class="edit-card">
+        <div class="edit-card-header">
+            <div>
+                <h1 class="edit-title">Profil bearbeiten</h1>
+                <p class="edit-subtitle">Headline, Über mich und Basisdaten.</p>
+            </div>
+
+            <span class="badge-status @(_saving ? "warn" : (!string.IsNullOrWhiteSpace(_msg) ? "ok" : ""))">
+                @(_saving ? "Speichern..." : (!string.IsNullOrWhiteSpace(_msg) ? "Gespeichert" : "Bearbeiten"))
+            </span>
+        </div>
+
+        <div class="edit-card-body">
+
+            @if (_loading)
+            {
+                <div class="mb-3">
+                    <div class="skeleton-line" style="width: 45%;"></div>
+                    <div class="skeleton-line mt-2" style="width: 80%;"></div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="skeleton-line" style="width: 35%;"></div>
+                    <div class="skeleton-line mt-2" style="height: 110px; border-radius: 14px;"></div>
+                </div>
+
+                <div class="edit-grid three">
+                    <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                    <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                    <div class="skeleton-line" style="height: 40px; border-radius: 12px;"></div>
+                </div>
+            }
+            else
+            {
+                <EditForm Model="@Model" OnValidSubmit="Save">
+                    <ValidationSummary />
+
+                    <div class="mb-3">
+                        <label class="form-label">Headline</label>
+                        <InputText class="form-control" @bind-Value="Model.Headline" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Über mich</label>
+                        <InputTextArea class="form-control" rows="6" @bind-Value="Model.AboutMe" />
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Geburtsdatum</label>
+                            <InputDate class="form-control" @bind-Value="Model.BirthDate" />
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Stadt</label>
+                            <InputText class="form-control" @bind-Value="Model.City" />
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Land</label>
+                            <InputText class="form-control" @bind-Value="Model.Country" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Website</label>
+                        <InputText class="form-control" @bind-Value="Model.Website" />
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Speichern</button>
+                    <button type="button" class="btn btn-secondary ms-2" @onclick="BackToProfile">
+                        Zurück
+                    </button>
+
+                    @if (!string.IsNullOrWhiteSpace(_msg))
+                    {
+                        <div class="alert alert-info mt-3">@_msg</div>
+                    }
+                </EditForm>
+            }
+        </div>
+    </div>
+    @* } *@
+
+</div>
+@code
+{
+    private bool _loading = true;
+    private bool _saving;
+    private string _msg = "";
+    private UserProfileDto Model { get; set; } = new();
+    private Guid _domainUserId;
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var principal = authState.User;
+        if (!principal.Identity.IsAuthenticated)
+        {
+            _loading = false;
+            return;
+        }
+        var appUser = await UserManager.GetUserAsync(principal);
+        if (appUser?.DomainUserId is Guid domainUserId)
+            _domainUserId = domainUserId;
+        if (_domainUserId == null)
+        {
+            _loading = false;
+            return;
+        }
+
+        // Profil laden (falls null -> neues Profil initialisieren)
+        var profile = await Mediator.Send(new GetUserProfileByUserIdQuery(_domainUserId));
+        Model = profile ?? new UserProfileDto { UserId = _domainUserId };
+
+        _loading = false;
+    }
+
+    private async Task Save()
+    {
+        // sicherstellen, dass UserId gesetzt ist
+        Model.UserId = _domainUserId;
+
+        await Mediator.Send(new UpdateUserProfileCommand(Model));
+        _msg = "✅ Profil gespeichert.";
+
+        // optional: zurück zum Profil
+        // Nav.NavigateTo($"/u/{Model.UserId}");
+    }
+
+    private void BackToProfile()
+    => Nav.NavigateTo($"/u/{_domainUserId}");
+}
