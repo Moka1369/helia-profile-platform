@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Identity;
 using Helia.Infrastructure.Identity;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Logging konfigurieren
@@ -53,21 +54,8 @@ app.UseStaticFiles();
 app.UseRouting();
 
 await using var scopeSeeder = app.Services.CreateAsyncScope();
-await IdentitySeeder.SeedAsync(scopeSeeder.ServiceProvider);
+await DemoDataSeeder.SeedAsync(scopeSeeder.ServiceProvider);
 
-using (var scope = app.Services.CreateScope())
-{
-    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-    async Task EnsureRole(string name)
-    {
-        if (!await roleManager.RoleExistsAsync(name))
-        {
-            await roleManager.CreateAsync(new IdentityRole<Guid>(name));
-        }
-    }
-    await EnsureRole("Admin");
-    await EnsureRole("User");
-}
 
 app.UseAuthentication();
 app.UseAuthorization();

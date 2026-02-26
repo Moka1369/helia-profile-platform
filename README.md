@@ -3,7 +3,19 @@
 A modern full-stack profile platform built with ASP.NET Core Blazor Server using Clean Architecture principles.
 
 This project demonstrates a production-like architecture with authentication, role management, media handling, and unit testing.
+---
 
+## 🔑 Demo Accounts
+
+After first run, the app seeds demo accounts:
+
+**Admin**
+- Email: admin@helia.demo
+- Password: Admin123!
+
+**User**
+- Email: user1@helia.demo
+- Password: User123!
 ---
 
 ## ✨ Features
@@ -56,8 +68,27 @@ Helia.Application
 Helia.Infrastructure
 Helia.BlazorApp
 Helia.Application.Tests
+---
 
+## 📸 Screenshots
 
+### Landing
+![Landing](docs/screenshots/01-landing.png)
+
+### Login
+![Login](docs/screenshots/02-login.png)
+
+### Admin Panel — Users
+![Admin Users](docs/screenshots/03-admin-users.png)
+
+### Admin Panel — Create User
+![Create User](docs/screenshots/04-admin-createusers.png)
+
+### User Profile — Memories
+![Profile Memories](docs/screenshots/05-profile-memories.png)
+
+### User Profile — About
+![Profile About](docs/screenshots/06-profile-about.png)
 ---
 
 ## ▶️ Run the Project
@@ -70,7 +101,7 @@ Helia.Application.Tests
 ### Run locally
 ```bash
 dotnet restore
-dotnet run --project Helia.BlazorApp 
+dotnet run --project src/Helia.BlazorApp 
 ```
 ---
 
